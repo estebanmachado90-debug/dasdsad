@@ -39,7 +39,6 @@ jobs:
             --parent-mirror-binary-security "http://security.ubuntu.com/ubuntu/" \
             --initramfs casper \
             --binary-images iso-hybrid \
-            --bootloaders "syslinux,grub-efi" \
             --linux-flavours generic \
             --firmware-chroot false \
             --firmware-binary false \
@@ -164,7 +163,7 @@ jobs:
       - name: Verificar configuracion
         run: |
           cd neanos
-          grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS" config/ || true
+          grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS|BOOTLOADER" config/ || true
           find config -type f | sort
 
       - name: Fabricar archivo ISO
@@ -179,6 +178,7 @@ jobs:
         with:
           name: build-log
           path: neanos/build.log
+          if-no-files-found: ignore
 
       - name: Guardar ISO para descargar
         uses: actions/upload-artifact@v4
