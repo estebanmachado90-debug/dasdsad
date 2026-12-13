@@ -45,7 +45,7 @@ jobs:
             --iso-application "NeanOS" \
             --iso-volume "NeanOS"
 
-          # Quitar el tema de syslinux (syslinux-themes-ubuntu-oneiric no existe en noble)
+          # Intento de quitar el tema de syslinux (aun sin confirmar que funcione)
           grep -rl "SYSLINUX_THEME" config/ | xargs -r sed -i 's|^\(LB_SYSLINUX_THEME=\).*|\1""|'
           grep -rn "SYSLINUX_THEME" config/ || { echo "ERROR: no se encontro LB_SYSLINUX_THEME en config/"; exit 1; }
 
@@ -61,10 +61,64 @@ jobs:
           lightdm
           lightdm-gtk-greeter
           network-manager
+          network-manager-gnome
+          librsvg2-common
+          gvfs
+          alsa-utils
           fonts-dejavu-core
           EOF
 
-          # Configuracion de Awesome
+          # ---------- Iconos SVG ----------
+          mkdir -p config/includes.chroot/usr/share/neanos/icons
+
+          cat > config/includes.chroot/usr/share/neanos/icons/inicio.svg << 'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+            <defs>
+              <radialGradient id="g" cx="40%" cy="35%" r="70%">
+                <stop offset="0" stop-color="#4aa3ff"/>
+                <stop offset="1" stop-color="#0a2a7a"/>
+              </radialGradient>
+            </defs>
+            <circle cx="24" cy="24" r="23" fill="#d8d8d8" stroke="#808080" stroke-width="2"/>
+            <circle cx="24" cy="24" r="17" fill="url(#g)"/>
+            <path d="M12 28 Q20 18 36 14 Q26 20 22 34 Z" fill="#2e9b3a"/>
+            <path d="M6 30 Q24 8 44 16" fill="none" stroke="#ffd21f" stroke-width="3"/>
+          </svg>
+          EOF
+
+          cat > config/includes.chroot/usr/share/neanos/icons/papelera.svg << 'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+            <path d="M18 8 Q24 2 30 8" fill="none" stroke="#444" stroke-width="2"/>
+            <rect x="5" y="9" width="38" height="5" rx="1" fill="#3a3a3a"/>
+            <path d="M8 14 H40 L38 46 H10 Z" fill="#5a5a5a" stroke="#3a3a3a" stroke-width="1.5"/>
+            <line x1="18" y1="16" x2="18.5" y2="44" stroke="#3a3a3a" stroke-width="1.5"/>
+            <line x1="24" y1="16" x2="24" y2="44" stroke="#3a3a3a" stroke-width="1.5"/>
+            <line x1="30" y1="16" x2="29.5" y2="44" stroke="#3a3a3a" stroke-width="1.5"/>
+          </svg>
+          EOF
+
+          cat > config/includes.chroot/usr/share/neanos/icons/wifi.svg << 'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <g fill="none" stroke="#000" stroke-width="2" stroke-linecap="round">
+              <path d="M2 9 Q12 0 22 9"/>
+              <path d="M5.5 13 Q12 7 18.5 13"/>
+              <path d="M9 17 Q12 14 15 17"/>
+            </g>
+            <circle cx="12" cy="20" r="1.6" fill="#000"/>
+          </svg>
+          EOF
+
+          cat > config/includes.chroot/usr/share/neanos/icons/volumen.svg << 'EOF'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <polygon points="2,9 7,9 13,3 13,21 7,15 2,15" fill="#000"/>
+            <g fill="none" stroke="#000" stroke-width="2" stroke-linecap="round">
+              <path d="M16 8 Q19 12 16 16"/>
+              <path d="M19 5 Q24 12 19 19"/>
+            </g>
+          </svg>
+          EOF
+
+          # ---------- Configuracion de Awesome ----------
           mkdir -p config/includes.chroot/etc/xdg/awesome
           cat > config/includes.chroot/etc/xdg/awesome/rc.lua << 'EOF'
           local gears = require("gears")
@@ -73,47 +127,139 @@ jobs:
           local wibox = require("wibox")
           local beautiful = require("beautiful")
 
+          local ICONOS = "/usr/share/neanos/icons/"
+          local FONDO = "#000066"
+          local GRIS = "#c0c0c0"
+
           beautiful.init(gears.filesystem.get_themes_dir() .. "default/theme.lua")
-          beautiful.bg_normal = "#c0c0c0"
+          beautiful.font = "DejaVu Sans 9"
+          beautiful.bg_normal = GRIS
           beautiful.fg_normal = "#000000"
           beautiful.bg_focus = "#000080"
           beautiful.fg_focus = "#ffffff"
+          beautiful.tasklist_bg_focus = "#000080"
+          beautiful.tasklist_fg_focus = "#ffffff"
+          beautiful.border_width = 2
+          beautiful.border_normal = "#808080"
+          beautiful.border_focus = "#000080"
+          beautiful.useless_gap = 0
 
           awful.layout.layouts = { awful.layout.suit.floating }
 
-          local mymainmenu = awful.menu({
+          local menu_principal = awful.menu({
             items = {
               { "Terminal", "qterminal" },
               { "Archivos", "pcmanfm-qt" },
+              { "Configurar red", "nm-connection-editor" },
               { "Salir", function() awesome.quit() end },
             }
           })
 
-          local btn_inicio = wibox.widget.textbox(" <b>[ NeanOS ]</b> ")
-          btn_inicio:buttons(gears.table.join(
-            awful.button({}, 1, function() mymainmenu:toggle() end)
-          ))
+          -- Caja con borde fino (para el reloj)
+          local function caja(w)
+            return wibox.widget {
+              { w, left = 6, right = 6, widget = wibox.container.margin },
+              shape = gears.shape.rectangle,
+              shape_border_width = 1,
+              shape_border_color = "#000000",
+              widget = wibox.container.background,
+            }
+          end
+
+          local function icono(archivo, accion)
+            local w = wibox.widget {
+              {
+                image = ICONOS .. archivo,
+                resize = true,
+                widget = wibox.widget.imagebox,
+              },
+              margins = 3,
+              widget = wibox.container.margin,
+            }
+            if accion then
+              w:buttons(gears.table.join(awful.button({}, 1, accion)))
+            end
+            return w
+          end
 
           awful.screen.connect_for_each_screen(function(s)
-            gears.wallpaper.set("#000080")
+            gears.wallpaper.set(FONDO)
             awful.tag({ "1" }, s, awful.layout.layouts[1])
+
+            -- Boton de inicio (globo)
+            local inicio = icono("inicio.svg", function() menu_principal:toggle() end)
+            inicio.forced_width = 28
 
             s.mytasklist = awful.widget.tasklist {
               screen = s,
               filter = awful.widget.tasklist.filter.currenttags,
             }
 
-            s.mywibox = awful.wibar({ position = "bottom", screen = s, height = 28 })
+            local wifi = icono("wifi.svg", function() awful.spawn("nm-connection-editor") end)
+            local volumen = icono("volumen.svg", function() awful.spawn("amixer set Master toggle") end)
+            wifi.forced_width = 24
+            volumen.forced_width = 24
+
+            local reloj = caja(wibox.widget.textclock("%H:%M"))
+
+            s.mywibox = awful.wibar({
+              position = "bottom",
+              screen = s,
+              height = 24,
+              bg = GRIS,
+            })
             s.mywibox:setup {
               layout = wibox.layout.align.horizontal,
-              btn_inicio,
+              inicio,
               s.mytasklist,
-              wibox.widget.textclock(" %H:%M "),
+              {
+                layout = wibox.layout.fixed.horizontal,
+                reloj,
+                wifi,
+                volumen,
+                wibox.widget.systray(),
+              },
             }
+
+            -- Icono de escritorio: Papelera de reciclaje
+            local g = s.geometry
+            local papelera = wibox({
+              screen = s,
+              x = g.x + 8,
+              y = g.y + 8,
+              width = 80,
+              height = 90,
+              visible = true,
+              type = "desktop",
+              bg = FONDO,
+            })
+            papelera:setup {
+              {
+                {
+                  image = ICONOS .. "papelera.svg",
+                  resize = true,
+                  forced_width = 48,
+                  forced_height = 48,
+                  widget = wibox.widget.imagebox,
+                },
+                {
+                  markup = "<span foreground='#ffffff'>Papelera\nde reciclaje</span>",
+                  align = "center",
+                  widget = wibox.widget.textbox,
+                },
+                spacing = 2,
+                layout = wibox.layout.fixed.vertical,
+              },
+              halign = "center",
+              widget = wibox.container.place,
+            }
+            papelera:buttons(gears.table.join(
+              awful.button({}, 1, function() awful.spawn("pcmanfm-qt trash:///") end)
+            ))
           end)
 
           root.buttons(gears.table.join(
-            awful.button({}, 3, function() mymainmenu:toggle() end)
+            awful.button({}, 3, function() menu_principal:toggle() end)
           ))
 
           root.keys(gears.table.join(
@@ -169,8 +315,13 @@ jobs:
           cd neanos
           grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS|BOOTLOADER|SYSLINUX" config/ || true
           find config -type f | sort
-          echo "--- Uso de THEME en lb_binary_syslinux ---"
-          grep -n "THEME" $(dpkg -L live-build | grep 'lb_binary_syslinux$') || true
+
+      - name: Diagnostico syslinux
+        run: |
+          echo "--- De donde sale el tema oneiric / gfxboot ---"
+          grep -rn -i "oneiric\|gfxboot" /usr/lib/live/build /usr/share/live/build 2>/dev/null | head -40 || true
+          echo "--- THEME en lb_binary_syslinux ---"
+          grep -n -i "theme" "$(dpkg -L live-build | grep 'lb_binary_syslinux$')" || true
 
       - name: Fabricar archivo ISO
         shell: bash
