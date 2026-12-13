@@ -3,51 +3,186 @@ on: [workflow_dispatch]
 
 jobs:
   construir:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
+      - name: Liberar espacio en disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h
+
       - name: Instalar fabrica
-        run: sudo apt-get update && sudo apt-get install -y live-build debootstrap debian-archive-keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso \
+            isolinux syslinux syslinux-common syslinux-utils ubuntu-keyring \
+            mtools dosfstools grub-pc-bin grub-efi-amd64-bin grub-common cpio
 
       - name: Configurar NeanOS
         run: |
           mkdir neanos && cd neanos
-          lb config --distribution bookworm --archive-areas "main contrib non-free-firmware" --binary-images iso-hybrid --iso-application "NeanOS" --iso-volume "NeanOS" --debian-installer false
-          echo "xorg awesome qterminal pcmanfm-qt lightdm" > config/package-lists/neanos.list.chroot
+
+          lb config \
+            --mode ubuntu \
+            --distribution noble \
+            --parent-distribution noble \
+            --archive-areas "main universe" \
+            --parent-archive-areas "main universe" \
+            --mirror-bootstrap "http://archive.ubuntu.com/ubuntu/" \
+            --mirror-chroot "http://archive.ubuntu.com/ubuntu/" \
+            --mirror-chroot-security "http://security.ubuntu.com/ubuntu/" \
+            --mirror-binary "http://archive.ubuntu.com/ubuntu/" \
+            --mirror-binary-security "http://security.ubuntu.com/ubuntu/" \
+            --parent-mirror-bootstrap "http://archive.ubuntu.com/ubuntu/" \
+            --parent-mirror-chroot "http://archive.ubuntu.com/ubuntu/" \
+            --parent-mirror-chroot-security "http://security.ubuntu.com/ubuntu/" \
+            --parent-mirror-binary "http://archive.ubuntu.com/ubuntu/" \
+            --parent-mirror-binary-security "http://security.ubuntu.com/ubuntu/" \
+            --initramfs casper \
+            --binary-images iso-hybrid \
+            --bootloaders "syslinux,grub-efi" \
+            --linux-flavours generic \
+            --firmware-chroot false \
+            --firmware-binary false \
+            --iso-application "NeanOS" \
+            --iso-volume "NeanOS"
+
+          # Lista de paquetes (uno por linea)
+          mkdir -p config/package-lists
+          cat > config/package-lists/neanos.list.chroot << 'EOF'
+          casper
+          linux-image-generic
+          xorg
+          awesome
+          qterminal
+          pcmanfm-qt
+          lightdm
+          lightdm-gtk-greeter
+          network-manager
+          fonts-dejavu-core
+          EOF
+
+          # Configuracion de Awesome
           mkdir -p config/includes.chroot/etc/xdg/awesome
-          cat << 'EOF' > config/includes.chroot/etc/xdg/awesome/rc.lua
+          cat > config/includes.chroot/etc/xdg/awesome/rc.lua << 'EOF'
           local gears = require("gears")
           local awful = require("awful")
           require("awful.autofocus")
           local wibox = require("wibox")
           local beautiful = require("beautiful")
+
           beautiful.init(gears.filesystem.get_themes_dir() .. "default/theme.lua")
-          beautiful.wibar_height = 28
           beautiful.bg_normal = "#c0c0c0"
           beautiful.fg_normal = "#000000"
           beautiful.bg_focus = "#000080"
           beautiful.fg_focus = "#ffffff"
-          local mymainmenu = awful.menu({ items = { { "Terminal", "qterminal" }, { "Archivos", "pcmanfm-qt" }, { "Salir", function() awesome.quit() end } } })
-          local btn_inicio = awful.widget.textbox(" <b>[ NeanOS ]</b> ")
-          btn_inicio:buttons(gears.table.join(awful.button({}, 1, function() mymainmenu:toggle() end)))
+
+          awful.layout.layouts = { awful.layout.suit.floating }
+
+          local mymainmenu = awful.menu({
+            items = {
+              { "Terminal", "qterminal" },
+              { "Archivos", "pcmanfm-qt" },
+              { "Salir", function() awesome.quit() end },
+            }
+          })
+
+          local btn_inicio = wibox.widget.textbox(" <b>[ NeanOS ]</b> ")
+          btn_inicio:buttons(gears.table.join(
+            awful.button({}, 1, function() mymainmenu:toggle() end)
+          ))
+
           awful.screen.connect_for_each_screen(function(s)
             gears.wallpaper.set("#000080")
-            awful.tag({ " 1 " }, s, awful.layout.suit.floating)
-            s.mytasklist = awful.widget.tasklist { screen = s, filter = awful.widget.tasklist.filter.currenttags }
-            s.mywibox = awful.wibar({ position = "bottom", screen = s })
+            awful.tag({ "1" }, s, awful.layout.layouts[1])
+
+            s.mytasklist = awful.widget.tasklist {
+              screen = s,
+              filter = awful.widget.tasklist.filter.currenttags,
+            }
+
+            s.mywibox = awful.wibar({ position = "bottom", screen = s, height = 28 })
             s.mywibox:setup {
               layout = wibox.layout.align.horizontal,
               btn_inicio,
               s.mytasklist,
-              wibox.widget.textclock(" %H:%M ")
+              wibox.widget.textclock(" %H:%M "),
             }
+          end)
+
+          root.buttons(gears.table.join(
+            awful.button({}, 3, function() mymainmenu:toggle() end)
+          ))
+
+          root.keys(gears.table.join(
+            awful.key({ "Mod4" }, "Return", function() awful.spawn("qterminal") end)
+          ))
+
+          local clientbuttons = gears.table.join(
+            awful.button({}, 1, function(c)
+              c:emit_signal("request::activate", "mouse_click", { raise = true })
+            end),
+            awful.button({ "Mod4" }, 1, function(c)
+              c:emit_signal("request::activate", "mouse_click", { raise = true })
+              awful.mouse.client.move(c)
+            end),
+            awful.button({ "Mod4" }, 3, function(c)
+              c:emit_signal("request::activate", "mouse_click", { raise = true })
+              awful.mouse.client.resize(c)
+            end)
+          )
+
+          awful.rules.rules = {
+            {
+              rule = {},
+              properties = {
+                focus = awful.client.focus.filter,
+                raise = true,
+                buttons = clientbuttons,
+                screen = awful.screen.preferred,
+                placement = awful.placement.no_overlap + awful.placement.no_offscreen,
+              },
+            },
+          }
+
+          client.connect_signal("manage", function(c)
+            if awesome.startup and not c.size_hints.user_position
+               and not c.size_hints.program_position then
+              awful.placement.no_offscreen(c)
+            end
           end)
           EOF
 
+          # Autologin con LightDM (casper crea el usuario "ubuntu")
+          mkdir -p config/includes.chroot/etc/lightdm/lightdm.conf.d
+          cat > config/includes.chroot/etc/lightdm/lightdm.conf.d/50-neanos.conf << 'EOF'
+          [Seat:*]
+          autologin-user=ubuntu
+          autologin-user-timeout=0
+          user-session=awesome
+          EOF
+
+      - name: Verificar configuracion
+        run: |
+          cd neanos
+          grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS" config/ || true
+          find config -type f | sort
+
       - name: Fabricar archivo ISO
-        run: cd neanos && sudo lb build
+        shell: bash
+        run: |
+          cd neanos
+          sudo lb build 2>&1 | tee build.log
+
+      - name: Guardar log si falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: neanos/build.log
 
       - name: Guardar ISO para descargar
         uses: actions/upload-artifact@v4
         with:
           name: NeanOS-ISO
           path: neanos/*.iso
+          if-no-files-found: error
