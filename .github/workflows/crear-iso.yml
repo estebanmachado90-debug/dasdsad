@@ -45,6 +45,10 @@ jobs:
             --iso-application "NeanOS" \
             --iso-volume "NeanOS"
 
+          # Quitar el tema de syslinux (syslinux-themes-ubuntu-oneiric no existe en noble)
+          grep -rl "SYSLINUX_THEME" config/ | xargs -r sed -i 's|^\(LB_SYSLINUX_THEME=\).*|\1""|'
+          grep -rn "SYSLINUX_THEME" config/ || { echo "ERROR: no se encontro LB_SYSLINUX_THEME en config/"; exit 1; }
+
           # Lista de paquetes (uno por linea)
           mkdir -p config/package-lists
           cat > config/package-lists/neanos.list.chroot << 'EOF'
@@ -163,8 +167,10 @@ jobs:
       - name: Verificar configuracion
         run: |
           cd neanos
-          grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS|BOOTLOADER" config/ || true
+          grep -rE "DISTRIBUTION|MIRROR_BOOTSTRAP|INITRAMFS|BOOTLOADER|SYSLINUX" config/ || true
           find config -type f | sort
+          echo "--- Uso de THEME en lb_binary_syslinux ---"
+          grep -n "THEME" $(dpkg -L live-build | grep 'lb_binary_syslinux$') || true
 
       - name: Fabricar archivo ISO
         shell: bash
