@@ -1,0 +1,53 @@
+name: Crear NeanOS ISO
+on: [workflow_dispatch]
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Instalar fabrica
+        run: sudo apt-get update && sudo apt-get install -y live-build
+
+      - name: Configurar NeanOS
+        run: |
+          mkdir neanos && cd neanos
+          lb config --distribution bookworm --binary-images iso-hybrid --iso-application "NeanOS" --iso-volume "NeanOS"
+          echo "xorg awesome qterminal pcmanfm-qt lightdm" > config/package-lists/neanos.list.chroot
+          mkdir -p config/includes.chroot/etc/xdg/awesome
+          cat << 'EOF' > config/includes.chroot/etc/xdg/awesome/rc.lua
+          local gears = require("gears")
+          local awful = require("awful")
+          require("awful.autofocus")
+          local wibox = require("wibox")
+          local beautiful = require("beautiful")
+          beautiful.init(gears.filesystem.get_themes_dir() .. "default/theme.lua")
+          beautiful.wibar_height = 28
+          beautiful.bg_normal = "#c0c0c0"
+          beautiful.fg_normal = "#000000"
+          beautiful.bg_focus = "#000080"
+          beautiful.fg_focus = "#ffffff"
+          local mymainmenu = awful.menu({ items = { { "Terminal", "qterminal" }, { "Archivos", "pcmanfm-qt" }, { "Salir", function() awesome.quit() end } } })
+          local btn_inicio = awful.widget.textbox(" <b>[ NeanOS ]</b> ")
+          btn_inicio:buttons(gears.table.join(awful.button({}, 1, function() mymainmenu:toggle() end)))
+          awful.screen.connect_for_each_screen(function(s)
+            gears.wallpaper.set("#000080")
+            awful.tag({ " 1 " }, s, awful.layout.suit.floating)
+            s.mytasklist = awful.widget.tasklist { screen = s, filter = awful.widget.tasklist.filter.currenttags }
+            s.mywibox = awful.wibar({ position = "bottom", screen = s })
+            s.mywibox:setup {
+              layout = wibox.layout.align.horizontal,
+              btn_inicio,
+              s.mytasklist,
+              wibox.widget.textclock(" %H:%M ")
+            }
+          end)
+          EOF
+
+      - name: Fabricar archivo ISO
+        run: cd neanos && sudo lb build
+
+      - name: Guardar ISO para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeanOS-ISO
+          path: neanos/*.iso
